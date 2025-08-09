@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Aquaborne Bot</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: linear-gradient(to right, #26c6da, #00acc1);
+      padding: 0;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    h1 {
+      margin-top: 20px;
+      color: white;
+    }
+
+    .chat-container {
+      background-color: #e0f7fa;
+      border-radius: 10px;
+      padding: 20px;
+      width: 90%;
+      max-width: 600px;
+      margin: 20px auto;
+      box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+
+    .chat-box {
+      height: 400px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-bottom: 10px;
+    }
+
+    .msg {
+      padding: 10px 15px;
+      border-radius: 10px;
+      max-width: 75%;
+      word-wrap: break-word;
+    }
+
+    .user {
+      align-self: flex-end;
+      background-color: #b2ebf2;
+      color: #004d40;
+    }
+
+    .bot {
+      align-self: flex-start;
+      background-color: #ffffff;
+      color: #263238;
+    }
+
+    .input-area {
+      display: flex;
+      margin-top: 15px;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      padding: 10px;
+      border: 1px solid #ccc;
+      border-radius: 5px;
+      font-size: 16px;
+    }
+
+    button {
+      padding: 10px 15px;
+      margin-left: 10px;
+      border: none;
+      border-radius: 5px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+
+    .send-btn {
+      background-color: #1565c0;
+      color: white;
+    }
+
+    .clear-btn {
+      background-color: #e53935;
+      color: white;
+      margin-left: 10px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Aquaborne Bot</h1>
+
+  <div class="chat-container">
+    <div id="chatBox" class="chat-box"></div>
+
+    <div class="input-area">
+      <input type="text" id="messageInput" placeholder="Type a symptom or answer...">
+      <button class="send-btn" onclick="sendMessage()">Send</button>
+      <button class="clear-btn" onclick="clearChat()">Clear</button>
+      <button id="micBtn" title="Click to speak">🎤</button>
+    </div>
+  </div>
+
+  <script>
+  const chatBox = document.getElementById('chatBox');
+  const messageInput = document.getElementById('messageInput');
+
+  let chatHistory = JSON.parse(localStorage.getItem('chatHistory') || '[]');
+  window.isLoadingHistory = false;
+
+  function updateChat(role, text, typing = false) {
+    const div = document.createElement('div');
+    div.classList.add('msg', role);
+    chatBox.appendChild(div);
+
+    if (typing && role === 'bot') {
+      let i = 0;
+      const interval = setInterval(() => {
+        div.innerHTML = `<b>Aquaborne Bot:</b> ` + text.slice(0, i++);
+        chatBox.scrollTop = chatBox.scrollHeight;
+        if (i > text.length) {
+          clearInterval(interval);
+          if (!window.isLoadingHistory) {
+            chatHistory.push({ role, text });
+            localStorage.setItem('chatHistory', JSON.stringify(chatHistory));
+          }
+        }
+      }, 20);
+    } else {
+      div.innerHTML = `<b>${role === 'user' ? 'You' : 'Aquaborne Bot'}:</b> ${text}`;
+      chatBox.scrollTop = chatBox.scrollHeight;
+      if (!window.isLoadingHistory) {
+        chatHistory.push({ role, text });
+        localStorage.setItem('chatHistory', JSON.stringify(chatHistory));
+      }
+    }
+  }
+
+  function sendMessage() {
+    const msg = messageInput.value.trim();
+    if (!msg) return;
+    updateChat('user', msg);
+    messageInput.value = '';
+
+    fetch('/aquabot/reply/', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCookie('csrftoken')
+      },
+      body: JSON.stringify({ message: msg })
+    })
+    .then(res => res.json())
+    .then(data => updateChat('bot', data.response, true))
+    .catch(() => updateChat('bot', '⚠️ Something went wrong.'));
+  }
+
+  function clearChat() {
+    chatBox.innerHTML = '';
+    localStorage.removeItem('chatHistory');
+    chatHistory = [];
+  }
+
+  function loadChat() {
+    window.isLoadingHistory = true;
+    chatHistory.forEach(msg => updateChat(msg.role, msg.text));
+    window.isLoadingHistory = false;
+  }
+
+  function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+      const cookies = document.cookie.split(';');
+      for (let cookie of cookies) {
+        cookie = cookie.trim();
+        if (cookie.startsWith(name + '=')) {
+          cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+          break;
+        }
+      }
+    }
+    return cookieValue;
+  }
+
+  messageInput.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      sendMessage();
+    }
+  });
+
+  // 🎤 Speech recognition logic
+  const micBtn = document.getElementById('micBtn');
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  if (SpeechRecognition) {
+    const recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.lang = 'en-US';
+    recognition.interimResults = false;
+
+    micBtn.addEventListener('click', () => {
+      recognition.start();
+      micBtn.innerText = '🎙️ Listening...';
+    });
+
+    recognition.onresult = (event) => {
+      const transcript = event.results[0][0].transcript;
+      messageInput.value = transcript;
+      micBtn.innerText = '🎤';
+      sendMessage();
+    };
+
+    recognition.onerror = (event) => {
+      console.error(event.error);
+      micBtn.innerText = '🎤';
+    };
+
+    recognition.onend = () => {
+      micBtn.innerText = '🎤';
+    };
+  } else {
+    micBtn.disabled = true;
+    micBtn.title = 'Speech recognition not supported in this browser.';
+  }
+
+  window.onload = loadChat;
+</script>
+
+</body>
+</html>
